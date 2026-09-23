@@ -386,6 +386,13 @@
   .champ .pts{display:inline-block;background:#fff;color:var(--cat);border-radius:100px;padding:9px 22px;font-size:17px;font-weight:600;box-shadow:0 5px 0 rgba(0,0,0,.2);}
 
   #confetti{position:fixed;inset:0;pointer-events:none;z-index:99;display:none;}
+  .toast{
+    position:fixed;left:50%;bottom:calc(28px + var(--safe-bot));transform:translateX(-50%) translateY(12px);
+    background:var(--ink);color:#fff;font-size:14px;font-weight:600;
+    padding:12px 20px;border-radius:100px;z-index:200;opacity:0;
+    transition:opacity .22s,transform .22s;pointer-events:none;white-space:nowrap;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
   .spacer{flex:1;min-height:14px;}
   /* recapitulacao das perguntas */
   .rec{
@@ -1519,6 +1526,69 @@ function theme(cat){
 
 const TELAS_COLORIDAS = new Set(["s-pass","s-reveal","s-talk","s-vote","s-tally","s-guess","s-result","s-final"]);
 
+/* telas de uma partida em andamento: sair delas perde o progresso da
+   rodada. Usado pra decidir o que salvar, o que confirmar antes de
+   sair, e quando manter a tela acesa. */
+const TELAS_JOGO = new Set(["s-cat","s-pass","s-reveal","s-talk","s-recap","s-vote","s-tally","s-guess","s-result"]);
+
+/* ============ TELA SEMPRE ACESA DURANTE A PARTIDA ============ */
+let wakeLock = null;
+async function acquireWakeLock(){
+  try{
+    if("wakeLock" in navigator && !wakeLock){
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  }catch(e){ /* nao suportado, ou pedido enquanto a aba estava oculta -- sem problema */ }
+}
+function releaseWakeLock(){
+  if(wakeLock){ wakeLock.release().catch(()=>{}); wakeLock = null; }
+}
+document.addEventListener("visibilitychange", () => {
+  if(document.visibilityState === "visible"){
+    const atual = document.querySelector(".screen.active");
+    if(atual && (TELAS_JOGO.has(atual.id) || atual.id === "s-final")) acquireWakeLock();
+  }
+});
+
+/* ============ RETOMAR PARTIDA APOS FECHAR O APP ============ */
+const SAVE_KEY = "fdl_game";
+function saveGameState(screenId){
+  try{ localStorage.setItem(SAVE_KEY, JSON.stringify({ screen: screenId, s: S })); }catch(e){}
+}
+function clearGameState(){
+  try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+}
+function loadGameState(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(!raw) return null;
+    const d = JSON.parse(raw);
+    if(!d || !TELAS_JOGO.has(d.screen) || !d.s) return null;
+    const s = d.s;
+    if(!Array.isArray(s.players) || s.players.length < 3 || s.players.length > 9) return null;
+    if(!s.category || !BANK[s.category]) return null;
+    if(typeof s.outIdx !== "number" || s.outIdx < 0 || s.outIdx >= s.players.length) return null;
+    return d;
+  }catch(e){ return null; }
+}
+/* repinta a tela salva sem refazer nenhum sorteio nem recontar ponto --
+   cada case so' le' o que ja' esta' em S. */
+function resumeToScreen(id){
+  switch(id){
+    case "s-cat": showCatPick(); break;
+    case "s-pass": showPass(); break;
+    case "s-reveal": toReveal(); break;
+    case "s-talk": renderQuestion(); break;
+    case "s-recap": showRecap(); break;
+    case "s-vote": showVote(); break;
+    case "s-tally": tally(); break;
+    case "s-guess": showGuess(); break;
+    case "s-result": paintResult(); go("s-result"); break;
+    default: go("s-home");
+  }
+}
+
 const CAT_TINT = {
   "Comida":"#fdeee2","Animais":"#e8f3ea","Profissões":"#e9eef7","Lugares":"#e2f1f4",
   "Objetos":"#f2eef8","Esportes":"#e6f2e8","Filmes":"#f9e9e8","Música":"#f6ecf6",
@@ -1541,7 +1611,7 @@ let S = {
   round:0, category:null, word:null, outIdx:null,
   order:[], pairs:[], qStep:0, passIdx:0,
   votes:{}, voterIdx:0, accused:null, caught:false, outBag:[], ultimoOut:null,
-  guess:null, guessRight:false, delta:{}, motivo:{}, dica:null
+  guess:null, guessRight:false, delta:{}, motivo:{}, dica:null, resultView:null
 };
 
 /* ============ UTIL ============ */
@@ -1599,6 +1669,9 @@ function go(id){
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
   document.getElementById(id).classList.add("active");
   window.scrollTo(0,0);
+
+  if(TELAS_JOGO.has(id)){ saveGameState(id); acquireWakeLock(); }
+  else { clearGameState(); releaseWakeLock(); }
 }
 
 /* ============ SETUP ============ */
@@ -2162,29 +2235,29 @@ function submitGuess(w){
 }
 
 /* ============ RESULTADO ============ */
+/* Calcula o resultado UMA vez e guarda tudo em S.resultView. Pintar a
+   tela e' feito por paintResult(), que so' le', nunca recalcula pontos
+   -- assim retomar a tela depois de fechar o app nao pontua em dobro. */
 function showResult(){
   S.delta = {};
   const bump = (name,n) => { S.scores[name] += n; S.delta[name] = (S.delta[name]||0) + n; };
   const outName = S.players[S.outIdx];
-  const banner = document.getElementById("res-banner");
-  const ico = document.getElementById("res-ico");
-  const big = document.getElementById("res-big");
-  const small = document.getElementById("res-small");
 
   const acertaram = acertaramVoto();
   const nomesAcertaram = acertaram.map(i => S.players[i]);
   S.motivo = {};
   const motivo = (name, txt) => { S.motivo[name] = txt; };
+  let cls, ico, big, small, comConfete = false;
 
   if(S.caught && S.guessRight){
     /* pego, mas acertou a palavra: o acerto do grupo e anulado */
     bump(outName, 2);
     motivo(outName, "pego, mas acertou a palavra");
     S.players.forEach(n => { if(n !== outName) motivo(n, "anulado pelo chute certeiro"); });
-    banner.className = "banner bad";
-    ico.textContent = "🔓";
-    big.textContent = "Pegaram " + outName + "... e não adiantou nada.";
-    small.innerHTML = 'Descoberto, ' + esc(outName) + ' ainda chutou <b>' + esc(S.word) +
+    cls = "banner bad";
+    ico = "🔓";
+    big = "Pegaram " + outName + "... e não adiantou nada.";
+    small = 'Descoberto, ' + esc(outName) + ' ainda chutou <b>' + esc(S.word) +
       '</b> e acertou. O grupo não pontua nesta rodada.';
     buzz([25,60,25]);
   } else {
@@ -2195,23 +2268,23 @@ function showResult(){
     });
     if(S.caught){
       motivo(outName, S.guess ? 'chutou "' + S.guess + '" e errou' : "não soube chutar");
-      banner.className = "banner good";
-      ico.textContent = "🎯";
-      big.textContent = "Pegaram! " + outName + " estava fora do loop.";
-      small.innerHTML = 'A palavra era <b>' + esc(S.word) + '</b>. ' +
+      cls = "banner good";
+      ico = "🎯";
+      big = "Pegaram! " + outName + " estava fora do loop.";
+      small = 'A palavra era <b>' + esc(S.word) + '</b>. ' +
         (nomesAcertaram.length
           ? 'Quem votou certo leva 1 ponto: ' + esc(nomesAcertaram.join(", ")) + '.'
           : 'Ninguém apontou certo, então ninguém pontua.');
-      confetti();
+      comConfete = true;
     } else {
       bump(outName, 1);
       motivo(outName, "escapou da votação");
-      banner.className = "banner bad";
-      ico.textContent = "🕵️";
-      big.textContent = (S.accused === null)
+      cls = "banner bad";
+      ico = "🕵️";
+      big = (S.accused === null)
         ? outName + " escapou no empate."
         : "Erraram! Era " + outName + ".";
-      small.innerHTML = 'A palavra era <b>' + esc(S.word) + '</b>. ' +
+      small = 'A palavra era <b>' + esc(S.word) + '</b>. ' +
         esc(outName) + ' leva 1 ponto por escapar' +
         (nomesAcertaram.length
           ? ', e quem votou certo mesmo assim leva 1: ' + esc(nomesAcertaram.join(", ")) + '.'
@@ -2220,7 +2293,20 @@ function showResult(){
     }
   }
 
-  /* quem ganhou o que, e por que */
+  S.resultView = { cls, ico, big, small };
+  paintResult();
+  if(comConfete) confetti();
+  go("s-result");
+}
+
+function paintResult(){
+  const rv = S.resultView;
+  const outName = S.players[S.outIdx];
+  document.getElementById("res-banner").className = rv.cls;
+  document.getElementById("res-ico").textContent = rv.ico;
+  document.getElementById("res-big").textContent = rv.big;
+  document.getElementById("res-small").innerHTML = rv.small;
+
   const bd = document.getElementById("res-breakdown");
   bd.innerHTML = "";
   S.players.forEach(n => {
@@ -2242,7 +2328,6 @@ function showResult(){
   renderScores("res-scores", true);
   const last = S.settings.rounds > 0 && S.round >= S.settings.rounds;
   document.getElementById("res-next").textContent = last ? "Ver placar final" : "Próxima rodada";
-  go("s-result");
 }
 function renderPodium(sorted){
   const box = document.getElementById("podium");
@@ -2347,10 +2432,58 @@ function confetti(){
 }
 
 /* ============ INÍCIO ============ */
+/* ============ BOTAO VOLTAR DO ANDROID ============ */
+function toast(msg){
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  document.body.appendChild(t);
+  requestAnimationFrame(() => t.classList.add("show"));
+  setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 250); }, 1800);
+}
+let backParaSair = false;
+function onHardwareBack(){
+  const tela = document.querySelector(".screen.active");
+  if(!tela) return;
+  const id = tela.id;
+
+  if(id === "s-home"){
+    if(backParaSair){ backParaSair = false; Capacitor.Plugins.App.exitApp(); return; }
+    backParaSair = true;
+    toast("Toque voltar de novo pra sair");
+    setTimeout(() => { backParaSair = false; }, 1800);
+    return;
+  }
+  if(id === "s-rules"){ go("s-home"); return; }
+  if(id === "s-settings"){ go("s-setup"); return; }
+  if(id === "s-setup"){ go("s-home"); return; }
+  if(id === "s-final"){ go("s-home"); return; }
+  if(TELAS_JOGO.has(id)){
+    if(confirm("Sair da partida? O progresso desta rodada será perdido.")){
+      clearGameState();
+      go("s-home");
+    }
+    return;
+  }
+  go("s-home");
+}
+
 (function init(){
   load();
   renderSetup();
   renderSettings();
+
+  if(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()){
+    Capacitor.Plugins.App.addListener("backButton", onHardwareBack);
+  }
+
+  const salvo = loadGameState();
+  if(salvo && confirm("Tem uma partida em andamento (Rodada " + salvo.s.round + "). Quer continuar de onde parou?")){
+    S = salvo.s;
+    resumeToScreen(salvo.screen);
+  } else if(salvo){
+    clearGameState();
+  }
 })();
 </script>
 </body>
