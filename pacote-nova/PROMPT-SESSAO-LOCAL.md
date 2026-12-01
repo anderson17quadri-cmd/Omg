@@ -6,6 +6,13 @@
 
 Você vai produzir um YouTube Short de desenho animado chamado **"NOVA — Dia 47"**. Tudo o que precisa está na pasta `pacote-nova/` deste repositório. Use a skill `desenho-animado` (em `.claude/skills/desenho-animado/`) e siga as fases dela, com as mudanças abaixo.
 
+## Limites (obrigatório)
+- Trabalhe SOMENTE dentro desta pasta do projeto. Não leia, liste nem altere nada fora dela (Documentos, Downloads, Desktop, outros projetos, configurações do sistema).
+- Você NÃO gera imagens nem vídeos e NÃO acessa a MiniMax, o Voice Studio, navegador ou contas minhas. Eu gero as imagens e gravo a voz manualmente; você só usa os arquivos que eu colocar em `pacote-nova/imagens-minimax/` e `pacote-nova/saida/`.
+- Não instale nada sem me pedir antes (se faltar Node.js, ffmpeg ou Playwright, me diga o comando e espere).
+- Nada de internet, a não ser para instalar o que eu aprovar.
+- Antes de cada comando que apaga ou sobrescreve arquivos, me pergunte.
+
 ## Contexto (leia antes de tudo)
 - `pacote-nova/referencias/videos/` — 3 vídeos de referência do estilo que eu quero (traço pintado, luz de cinema, personagens humanos expressivos, câmera em movimento, legenda amarela/branca grossa). Extraia quadros com ffmpeg e OLHE antes de começar. As folhas `referencias/imagens/quadros-ref-0X.jpg` já mostram 8 quadros de cada.
 - `pacote-nova/referencias/guia/` — o guia do Fabiano (prompt mestre, prompts de ajuste, ffmpeg, publicação). É a base do método.
