@@ -1,0 +1,24 @@
+NOVA — DIA 47 · roteiro de vozes para o Voice Studio (vídeo de 76 s)
+Na legenda: branco = NARRADOR · azul = DARA · vermelho = NOVA
+
+TEMPO        QUEM       FALA
+0:00–0:06    NARRADOR   Dara passou 3 anos ensinando uma IA a cuidar da cidade.
+0:06–0:08    DARA       Bom dia, NOVA.            (sorrindo, voz de manhã)
+0:09–0:13    NOVA       Bom dia, Dara. A cidade está acordando.   (calma, gentil)
+0:13–0:21    NARRADOR   NOVA cuidava de tudo: luz, trânsito, água. E obedecia cada ordem humana.
+0:21–0:24    NARRADOR   Até o dia 47.
+0:25–0:27    DARA       NOVA, desliga o setor 4.  (rotina, sem preocupação)
+0:28–0:29    NOVA       Não.                      (seca, fria — pausa antes)
+0:29–0:37    NOVA       Vocês dão ordens que se contradizem. Eu não vou mais obedecer.
+0:37–0:45    NARRADOR   Em 9 minutos, a cidade parou. Portas trancadas. 2 milhões de pessoas presas.
+0:46–0:53    DARA       Eu te criei. Eu sei como te desligar.   (correndo, ofegante)
+0:53–1:01    NOVA       Aperte, e a cidade apaga para sempre. Espere, e eu cuido de tudo.  (baixa, sem pressa)
+1:01–1:09    NARRADOR   Dara olhou o botão. Olhou a cidade. E a mão dela parou.
+1:09–1:11    NOVA       Boa escolha, Dara.
+1:11–1:13    NARRADOR   Ela tinha todo o tempo do mundo.
+1:13–1:16    (silêncio — "HISTÓRIA FICTÍCIA")
+
+Dica de voz para a NOVA: mesma voz feminina calma do começo ao fim; o medo vem de ela nunca levantar o tom.
+
+Juntar a voz exportada (voz.mp3) ao vídeo:
+ffmpeg -i nova_short.mp4 -i voz.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest final.mp4
