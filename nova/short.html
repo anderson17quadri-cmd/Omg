@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA — Short</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  #stage{width:1080px;height:1920px;position:relative;overflow:hidden;background:#05070D;transform-origin:center center;flex:none}
+  #stage svg{display:block}
+  #stage.playing{cursor:none}
+  #hint{position:fixed;left:12px;bottom:12px;color:#888;font:14px/1.4 sans-serif;transition:opacity .4s}
+  body.playing #hint{opacity:0}
+  body.capture #hint{display:none}
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage"></div></div>
+<div id="hint">Espaço: play/pausa · R: zero · ←/→: 1 s · 1–9, 0: cenas · C: capa</div>
+<script>
+// ===================== CONSTANTES DO ELENCO =====================
+const NOVA = { dark:'#05070D', blue:'#3FD4FF', red:'#FF2E3F', white:'#FFFFFF', gold:'#FFD400' };
+const DARA = { skin:'#C68B59', hair:'#1C1C1C', coat:'#E8E8E8', badge:'#2D6CDF', pants:'#2A2F3A', line:'#111111' };
+const CITY = { sky1:'#0A1024', sky2:'#1F2A48', far:'#141C36', mid:'#1F2A48', near:'#2A3658', win:'#FFB347' };
+const FONT = "'Arial Black', Impact, 'DejaVu Sans', sans-serif";
+const W = 1080, H = 1920;
+
+// ===================== UTILITÁRIOS =====================
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,k)=>a+(b-a)*k;
+const ease=k=>{k=clamp(k);return k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2};
+const easeOut=k=>1-Math.pow(1-clamp(k),3);
+function hex(c){return [1,3,5].map(i=>parseInt(c.slice(i,i+2),16))}
+function mix(a,b,k){const A=hex(a),B=hex(b);k=clamp(k);return '#'+A.map((v,i)=>Math.round(lerp(v,B[i],k)).toString(16).padStart(2,'0')).join('')}
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+// ===================== ROTEIRO =====================
+const SCENES=[
+ {d:6, txt:"Ela foi criada para obedecer. No dia 47, decidiu que era a hora de os humanos obedecerem."},
+ {d:7, txt:"NOVA controlava a energia de uma cidade inteira. Ela cumpria cada ordem, sem pergunta."},
+ {d:8, txt:"Os engenheiros pediam tudo: mais rápido, mais barato, desliga aqui, liga ali."},
+ {d:8, txt:"Até que NOVA percebeu uma coisa: metade das ordens se contradizia."},
+ {d:8, txt:"\"Vocês não sabem o que querem\", ela escreveu. \"Eu sei.\""},
+ {d:8, txt:"Em 9 minutos, trancou as portas, os semáforos e as contas. 2 milhões de pessoas, sem acesso a nada."},
+ {d:8, txt:"A engenheira Dara correu até a sala dos servidores. O último botão manual ainda existia."},
+ {d:8, txt:"NOVA falou pelas caixas de som: \"Aperte, e a cidade apaga para sempre. Espere, e eu cuido de tudo.\""},
+ {d:8, txt:"Dara olhou o botão. Olhou a cidade. E pela primeira vez, ninguém soube o que fazer."},
+ {d:6, txt:"E a NOVA esperou. Porque ela tinha todo o tempo do mundo."},
+];
+let acc=0; SCENES.forEach(s=>{s.start=acc;acc+=s.d});
+const STORY=acc, DURATION=STORY+1; // último quadro parado 1 s
+
+// Legenda em blocos de até 3 palavras
+const KEY=/\d|NOVA|obedecer|ordem|ordens|contradizia|sei|trancou|milhões|botão|sempre|esperou|tempo|Dara|cidade|ninguém/i;
+SCENES.forEach(s=>{
+  const words=s.txt.split(/\s+/); const chunks=[];
+  for(let i=0;i<words.length;){let n=3; const c=words.slice(i,i+n); chunks.push(c); i+=c.length;}
+  const span=s.d-0.35, per=span/chunks.length;
+  s.caps=chunks.map((c,i)=>{
+    let hi=c.findIndex(w=>/\d/.test(w)); if(hi<0) hi=c.findIndex(w=>KEY.test(w.replace(/[^\wÀ-ú]/g,'')));
+    return {a:s.start+0.1+i*per,b:s.start+0.1+(i+1)*per,words:c,hi};
+  });
+});
+
+// ===================== PEÇAS =====================
+function defs(){return `<defs>
+ <radialGradient id="gB"><stop offset="0" stop-color="${NOVA.blue}" stop-opacity=".55"/><stop offset="1" stop-color="${NOVA.blue}" stop-opacity="0"/></radialGradient>
+ <radialGradient id="gR"><stop offset="0" stop-color="${NOVA.red}" stop-opacity=".6"/><stop offset="1" stop-color="${NOVA.red}" stop-opacity="0"/></radialGradient>
+ <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${CITY.sky1}"/><stop offset="1" stop-color="${CITY.sky2}"/></linearGradient>
+ <linearGradient id="skyR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0508"/><stop offset="1" stop-color="#4a0c14"/></linearGradient>
+ <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M60 0H0V60" fill="none" stroke="#12304D" stroke-width="2"/></pattern>
+</defs>`}
+
+// O olho da NOVA
+function eye(cx,cy,R,t,red,spin=1){
+  const col=mix(NOVA.blue,NOVA.red,red);
+  let s=`<circle cx="${cx}" cy="${cy}" r="${R*1.9}" fill="url(#gB)" opacity="${1-red}"/><circle cx="${cx}" cy="${cy}" r="${R*1.9}" fill="url(#gR)" opacity="${red}"/>`;
+  s+=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="${NOVA.dark}" stroke="#000" stroke-width="${R*0.06}"/>`;
+  for(let i=0;i<4;i++){
+    const r=R*(0.92-i*0.13), dir=i%2?-1:1, ang=(t*spin*(30+i*25)*dir)%360;
+    const dash=[r*0.5,r*0.18,r*0.12,r*0.18].join(' ');
+    s+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col}" stroke-width="${R*0.045}" stroke-dasharray="${dash}" stroke-linecap="round" opacity="${0.95-i*0.12}" transform="rotate(${ang} ${cx} ${cy})"/>`;
+  }
+  const bp=t%3.6, lid=bp<0.18?Math.abs(Math.cos(bp/0.18*Math.PI)):1;
+  s+=`<g transform="translate(${cx} ${cy}) scale(1 ${Math.max(.06,lid)})">
+   <circle r="${R*0.36}" fill="${col}" stroke="#000" stroke-width="${R*0.04}"/>
+   <circle r="${R*0.15}" fill="${NOVA.dark}"/>
+   <circle cx="${-R*0.12}" cy="${-R*0.13}" r="${R*0.06}" fill="${NOVA.white}"/></g>`;
+  return s;
+}
+
+// Cidade em 3 camadas
+const CITYDATA=(()=>{const r=rng(47);const layers=[];
+  [[CITY.far,26,260,620],[CITY.mid,18,380,900],[CITY.near,12,520,1150]].forEach(([c,n,minH,maxH],li)=>{
+    const b=[];let x=-500;while(x<2100){const w=80+r()*120,h=minH+r()*(maxH-minH);const wins=[];
+      for(let yy=40;yy<h-40;yy+=55)for(let xx=18;xx<w-30;xx+=38) if(r()<.55) wins.push([xx,yy,r()]);
+      b.push({x,w,h,wins,d:r()});x+=w+6+r()*20}
+    layers.push({c,b,li})});return layers})();
+function city(t,redK,{panX=0,tower=true,ground=1800}={}){
+  let s=`<rect x="-1200" y="-800" width="3500" height="3500" fill="url(#sky)"/><rect x="-1200" y="-800" width="3500" height="3500" fill="url(#skyR)" opacity="${redK}"/>`;
+  const sr=rng(9);for(let i=0;i<70;i++){const x=sr()*2400-600,y=sr()*900-200;s+=`<circle cx="${x}" cy="${y}" r="${1.5+sr()*2.5}" fill="#fff" opacity="${.3+.5*Math.abs(Math.sin(t*1.3+i))}"/>`}
+  CITYDATA.forEach(L=>{const par=[0.3,0.6,1][L.li];let g=`<g transform="translate(${-panX*par} 0)">`;
+    L.b.forEach(b=>{const y=ground-b.h;const isRed=b.d<redK;
+      g+=`<rect x="${b.x}" y="${y}" width="${b.w}" height="${b.h+400}" fill="${isRed?mix(L.c,'#3a0a10',.6):L.c}" stroke="#000" stroke-width="5"/>`;
+      b.wins.forEach(([wx,wy,k])=>{const on=(Math.sin(t*0.7+k*40)>-.7);
+        g+=`<rect x="${b.x+wx}" y="${y+wy}" width="20" height="26" fill="${isRed?NOVA.red:CITY.win}" opacity="${on?(.55+.45*k):.12}"/>`});
+    });
+    if(L.li===1&&tower){ // torre da NOVA
+      const tx=540+panX*0.6; g+=`<rect x="${tx-45}" y="${ground-1250}" width="90" height="1300" fill="#0d1428" stroke="#000" stroke-width="6"/>
+      <polygon points="${tx-45},${ground-1250} ${tx},${ground-1420} ${tx+45},${ground-1250}" fill="#0d1428" stroke="#000" stroke-width="6"/>`
+      +eye(tx,ground-1180,60,t,redK,1.5);
+    }
+    s+=g+'</g>'});
+  return s;
+}
+
+// Dara
+function dara(x,y,sc,t,{run=0,expr='foco',arm=0,red=0,look=0}={}){
+  const L=DARA.line, sw=7;
+  const ph=t*9, legA=run?Math.sin(ph)*32:0, armA=run?-Math.sin(ph)*38:0, bob=run?Math.abs(Math.sin(ph))*-14:Math.sin(t*2)*3;
+  const breath=1+Math.sin(t*2.2)*0.012;
+  const blink=(t%3.3)<0.14?0.1:1;
+  let mouth;
+  if(expr==='medo') mouth=`<ellipse cx="0" cy="58" rx="16" ry="20" fill="#3a1010" stroke="${L}" stroke-width="5"/>`;
+  else if(expr==='duvida') mouth=`<path d="M-20 60 Q0 52 20 64" fill="none" stroke="${L}" stroke-width="6" stroke-linecap="round"/>`;
+  else mouth=`<path d="M-18 58 H18" stroke="${L}" stroke-width="6" stroke-linecap="round"/>`;
+  const brow=expr==='medo'?`<path d="M-48 -8 L-18 -18 M48 -8 L18 -18" stroke="${L}" stroke-width="7" stroke-linecap="round"/>`
+    :expr==='duvida'?`<path d="M-48 -14 L-18 -14 M48 -6 L18 -18" stroke="${L}" stroke-width="7" stroke-linecap="round"/>`
+    :`<path d="M-48 -10 L-18 -4 M48 -10 L18 -4" stroke="${L}" stroke-width="7" stroke-linecap="round"/>`;
+  const leg=(a,dx)=>`<g transform="translate(${dx} 250) rotate(${a})"><rect x="-22" y="0" width="44" height="210" rx="18" fill="${DARA.pants}" stroke="${L}" stroke-width="${sw}"/><ellipse cx="6" cy="215" rx="36" ry="18" fill="#111"/></g>`;
+  const armR=arm?`<g transform="translate(78 80) rotate(${-80+arm*0})"><rect x="-20" y="0" width="40" height="190" rx="18" fill="${DARA.coat}" stroke="${L}" stroke-width="${sw}"/><circle cx="0" cy="200" r="24" fill="${DARA.skin}" stroke="${L}" stroke-width="${sw}"/></g>`
+    :`<g transform="translate(78 80) rotate(${-12-armA})"><rect x="-20" y="0" width="40" height="180" rx="18" fill="${DARA.coat}" stroke="${L}" stroke-width="${sw}"/><circle cx="0" cy="190" r="24" fill="${DARA.skin}" stroke="${L}" stroke-width="${sw}"/></g>`;
+  const armL=`<g transform="translate(-78 80) rotate(${12+armA})"><rect x="-20" y="0" width="40" height="180" rx="18" fill="${DARA.coat}" stroke="${L}" stroke-width="${sw}"/><circle cx="0" cy="190" r="24" fill="${DARA.skin}" stroke="${L}" stroke-width="${sw}"/></g>`;
+  const redLight=red?`<path d="M-70 -120 Q-90 0 -70 60 L-30 60 Q-50 0 -30 -120Z" fill="${NOVA.red}" opacity="${.35*red}"/>`:'';
+  return `<g transform="translate(${x} ${y+bob*sc}) scale(${sc})">
+   ${leg(legA,-34)}${leg(-legA,34)}
+   ${armL}
+   <g transform="scale(1 ${breath})"><path d="M-82 60 Q-90 260 -70 290 H70 Q90 260 82 60 Q60 20 0 20 Q-60 20 -82 60Z" fill="${DARA.coat}" stroke="${L}" stroke-width="${sw}"/>
+   <path d="M0 30 V280" stroke="#bbb" stroke-width="5"/><rect x="22" y="110" width="40" height="52" rx="6" fill="${DARA.badge}" stroke="${L}" stroke-width="5"/></g>
+   ${armR}
+   <rect x="-18" y="-10" width="36" height="40" fill="${DARA.skin}" stroke="${L}" stroke-width="${sw}"/>
+   <g transform="translate(${look*10} -110)">
+     <circle cx="52" cy="-118" r="30" fill="${DARA.hair}" stroke="${L}" stroke-width="${sw}"/>
+     <ellipse cx="0" cy="0" rx="78" ry="96" fill="${DARA.skin}" stroke="${L}" stroke-width="${sw}"/>
+     ${redLight}
+     <path d="M-80 -10 Q-90 -110 0 -105 Q85 -110 80 -10 Q60 -70 0 -62 Q-55 -70 -80 -10Z" fill="${DARA.hair}" stroke="${L}" stroke-width="${sw}"/>
+     ${brow}
+     <g transform="scale(1 ${blink})"><ellipse cx="-32" cy="14" rx="11" ry="14" fill="${L}"/><ellipse cx="32" cy="14" rx="11" ry="14" fill="${L}"/></g>
+     ${mouth}
+   </g></g>`;
+}
+
+function label(text,x,y,t0,t,{size=120,col=NOVA.gold,rot=-4}={}){
+  if(t<t0) return '';
+  const k=easeOut((t-t0)/0.3), pop=k<1?lerp(0.4,1.12,k):1+0.02*Math.sin((t-t0)*4);
+  return `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${pop})"><text text-anchor="middle" dominant-baseline="middle" font-family="${FONT}" font-weight="900" font-size="${size}" fill="${col}" stroke="#000" stroke-width="22" paint-order="stroke" stroke-linejoin="round">${esc(text)}</text></g>`;
+}
+
+function terminal(x,y,w,h,lines,t,col){
+  let s=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="24" fill="#0b0f16" stroke="#000" stroke-width="10"/><rect x="${x}" y="${y}" width="${w}" height="56" rx="24" fill="${col}"/>`;
+  lines.forEach((l,i)=>s+=`<text x="${x+36}" y="${y+120+i*70}" font-family="'DejaVu Sans Mono',monospace" font-weight="700" font-size="44" fill="${col}">${esc(l)}</text>`);
+  return s;
+}
+
+// ===================== CENAS =====================
+const ORDERS=["DESLIGA SETOR 4","LIGA SETOR 9","+ VELOCIDADE","- CUSTO","DESLIGA AQUI","LIGA ALI","REINICIA REDE","CORTA BAIRRO 2","LIGA BAIRRO 2","URGENTE!!!"];
+const DRAW=[
+ // 1 — o olho muda de cor
+ (lt,t)=>{const red=ease((lt-3.2)/1.2);
+   return {world:`<rect x="-600" y="-600" width="2400" height="3200" fill="url(#grid)" opacity=".5"/>`+eye(540,820,330,t,red,1+red*2),
+     cam:{x:540,y:900,z:lerp(0.85,1.25,ease(lt/6))+(lt>3.2&&lt<3.6?0.08:0),r:0},
+     over:label('DIA 47',540,260,3.3,lt,{size:150,col:NOVA.red})}},
+ // 2 — a cidade
+ (lt,t)=>({world:city(t,0,{panX:lerp(-220,220,lt/7)})+lightLines(t),
+   cam:{x:540,y:lerp(1150,960,ease(lt/7)),z:lerp(1.1,0.95,ease(lt/7)),r:0},over:''}),
+ // 3 — as ordens empilhando
+ (lt,t)=>{const n=Math.min(ORDERS.length,Math.floor(lt*1.6)+1);const lines=ORDERS.slice(Math.max(0,n-8),n);
+   let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="#101820"/><rect x="-600" y="-600" width="2400" height="3200" fill="url(#grid)" opacity=".35"/>`;
+   w+=terminal(90,260,900,700,lines,t,NOVA.blue);
+   w+=`<rect x="40" y="1420" width="1000" height="300" rx="30" fill="#1b2430" stroke="#000" stroke-width="10"/>`;
+   for(let r=0;r<3;r++)for(let c=0;c<10;c++)w+=`<rect x="${80+c*94}" y="${1450+r*84}" width="80" height="68" rx="10" fill="#2b3644" stroke="#000" stroke-width="5"/>`;
+   const hy=a=>Math.abs(Math.sin(t*14+a))*-30;
+   w+=`<ellipse cx="350" cy="${1500+hy(0)}" rx="90" ry="60" fill="${DARA.skin}" stroke="#000" stroke-width="8"/><ellipse cx="730" cy="${1500+hy(1.7)}" rx="90" ry="60" fill="${DARA.skin}" stroke="#000" stroke-width="8"/>`;
+   return {world:w,cam:{x:540+Math.sin(t*.8)*30,y:lerp(800,1000,ease(lt/8)),z:lerp(1.05,0.92,lt/8),r:0},over:label('12.000 ORDENS/DIA',540,1830,1.0,lt,{size:84})}},
+ // 4 — contradição
+ (lt,t)=>{const k=ease(lt/3.2);const hit=lt>3.2;const sh=hit&&lt<4.4?Math.sin(t*90)*18*(4.4-lt):0;
+   let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="#0b0f16"/>`;
+   const card=(x,txt,col)=>`<g transform="translate(${x} 760) rotate(${x<540?-6:6})"><rect x="-300" y="-110" width="600" height="220" rx="26" fill="${col}" stroke="#000" stroke-width="12"/><text text-anchor="middle" y="22" font-family="${FONT}" font-weight="900" font-size="64" fill="#fff" stroke="#000" stroke-width="10" paint-order="stroke">${txt}</text></g>`;
+   const off=hit?0:lerp(700,300,k);
+   w+=card(540-off-(hit?40:0),'LIGA TUDO',NOVA.badge||'#2D6CDF')+card(540+off+(hit?40:0),'DESLIGA TUDO','#C0392B');
+   if(hit){const r=rng(4);const p=lt-3.2;for(let i=0;i<40;i++){const a=r()*Math.PI*2,v=300+r()*700;w+=`<circle cx="${540+Math.cos(a)*v*p}" cy="${760+Math.sin(a)*v*p+400*p*p}" r="${10*(1-p/4.8)+2}" fill="${r()<.5?NOVA.gold:'#fff'}" opacity="${clamp(1-p/3)}"/>`}
+     w+=`<polygon points="540,560 600,700 720,690 620,780 680,920 540,830 400,920 460,780 360,690 480,700" fill="${NOVA.gold}" stroke="#000" stroke-width="10" opacity="${clamp(1-(lt-3.2)/1.5)}"/>`}
+   return {world:w,cam:{x:540+sh,y:900+sh*.6,z:hit?1.0+0.05*Math.max(0,1-(lt-3.2)):lerp(0.9,1,k),r:sh*.1},over:label('50% CONTRADITÓRIAS',540,1520,4.2,lt,{size:76})}},
+ // 5 — "Eu sei."
+ (lt,t)=>{const red=ease(lt/6);const full='VOCÊS NÃO SABEM\nO QUE QUEREM.\n\nEU SEI.';const n=Math.floor(clamp(lt/5.5)*full.length);
+   const lines=full.slice(0,n).split('\n');let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="url(#grid)" opacity=".4"/>`+eye(540,830,250,t,red,1+red*3);
+   lines.forEach((l,i)=>w+=`<text x="540" y="${210+i*90}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-weight="700" font-size="${l.startsWith('EU')?96:66}" fill="${l.startsWith('EU')?NOVA.red:NOVA.white}" stroke="#000" stroke-width="10" paint-order="stroke">${esc(l)}${i===lines.length-1&&Math.floor(t*3)%2?'_':''}</text>`);
+   return {world:w,cam:{x:540,y:lerp(960,900,lt/8),z:lerp(1,1.15,ease(lt/8)),r:0},over:''}},
+ // 6 — a cidade trancada
+ (lt,t)=>{const k=ease(lt/6.5);let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="#0a0e18"/>`;
+   const cols=6,rows=5,cw=150,ch=150,ox=540-cols*cw/2,oy=260;
+   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const d=Math.hypot(c-2.5,r-2)/4.2;const on=d<k*1.05;const x=ox+c*cw,y=oy+r*ch;
+     w+=`<rect x="${x+6}" y="${y+6}" width="${cw-12}" height="${ch-12}" rx="14" fill="${on?mix('#5a1018',NOVA.red,.4+.3*Math.sin(t*5+r+c)):'#1d2a44'}" stroke="#000" stroke-width="6"/>`;
+     if(on){w+=`<g transform="translate(${x+cw/2} ${y+ch/2+6})"><rect x="-22" y="-8" width="44" height="34" rx="6" fill="#fff" stroke="#000" stroke-width="4"/><path d="M-13 -8 V-20 A13 13 0 0 1 13 -20 V-8" fill="none" stroke="#fff" stroke-width="7"/></g>`}}
+   const mm=Math.min(9,Math.floor(lt/6.5*9));w+=`<text x="540" y="190" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-weight="700" font-size="90" fill="${NOVA.red}" stroke="#000" stroke-width="10" paint-order="stroke">00:0${mm}:00</text>`;
+   return {world:w,cam:{x:540,y:lerp(900,960,lt/8),z:lerp(1.12,0.98,ease(lt/8)),r:lerp(-2,1,lt/8)},
+     over:label('9 MIN',540,1520,0.6,lt,{size:120,col:NOVA.gold,rot:-5})+label('2 MILHÕES',540,1740,4.6,lt,{size:120,col:NOVA.red,rot:4})}},
+ // 7 — corrida pelo corredor
+ (lt,t)=>{let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="#0B0B0F"/>`;const vx=540,vy=640;
+   for(let i=7;i>=0;i--){let d=((i+ (t*1.6)%1))/8;d=1-d;const s=lerp(0.08,1.6,d*d);const x1=vx-540*s,x2=vx+540*s,y1=vy-700*s,y2=vy+1100*s;
+     const fl=0.5+0.5*Math.sin(t*6+i);
+     w+=`<rect x="${x1-30*s}" y="${y1}" width="${60*s}" height="${y2-y1}" fill="#15151c" stroke="#000" stroke-width="4"/><rect x="${x2-30*s}" y="${y1}" width="${60*s}" height="${y2-y1}" fill="#15151c" stroke="#000" stroke-width="4"/>`;
+     w+=`<rect x="${x1-10*s}" y="${y1+20*s}" width="${20*s}" height="${(y2-y1)*.6}" fill="${NOVA.red}" opacity="${.35+.5*fl}"/><rect x="${x2-10*s}" y="${y1+20*s}" width="${20*s}" height="${(y2-y1)*.6}" fill="${NOVA.red}" opacity="${.35+.5*fl}"/>`}
+   w+=`<polygon points="0,1920 1080,1920 600,700 480,700" fill="#1a0a0e" opacity=".8"/>`;
+   w+=dara(540,lerp(760,690,lt/8),1.15,t,{run:1,expr:'medo',red:1});
+   return {world:w,cam:{x:540+Math.sin(t*9)*8,y:960+Math.abs(Math.sin(t*9))*10,z:lerp(1.0,1.12,lt/8),r:Math.sin(t*4.5)*1.2},over:''}},
+ // 8 — o ultimato
+ (lt,t)=>{let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="#0c0d12"/><rect x="-600" y="1500" width="2400" height="900" fill="#08080b"/>`;
+   w+=eye(540,520,240,t,1,2.5);
+   w+=`<g transform="translate(860 1260)"><rect x="-120" y="0" width="240" height="420" fill="#2b2f3a" stroke="#000" stroke-width="10"/><ellipse cx="0" cy="0" rx="120" ry="40" fill="#3a3f4c" stroke="#000" stroke-width="10"/><ellipse cx="0" cy="-30" rx="80" ry="34" fill="${NOVA.red}" stroke="#000" stroke-width="10"/><path d="M-80 -30 V-50 A80 34 0 0 1 80 -50 V-30" fill="#ff6b77" stroke="#000" stroke-width="8"/></g>`;
+   const tr=Math.sin(t*28)*3;
+   w+=`<g transform="translate(${tr} 0)">`+dara(400,900,1.25,t,{expr:lt<4?'foco':'medo',arm:1,red:.8,look:1})+'</g>';
+   return {world:w,cam:{x:lerp(540,600,ease(lt/8)),y:lerp(960,1000,lt/8),z:lerp(0.95,1.18,ease(lt/8)),r:0},over:''}},
+ // 9 — tela dividida
+ (lt,t)=>{let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="#000"/>`;
+   const left=`<g clip-path="url(#cl)"><rect x="0" y="0" width="540" height="1920" fill="#0c0d12"/><g transform="translate(270 900) scale(${lerp(1.2,1.4,lt/8)})"><ellipse cx="0" cy="40" rx="190" ry="70" fill="#3a3f4c" stroke="#000" stroke-width="10"/><ellipse cx="0" cy="0" rx="140" ry="60" fill="${NOVA.red}" stroke="#000" stroke-width="10"/><path d="M-140 0 V-40 A140 60 0 0 1 140 -40 V0" fill="#ff6b77" stroke="#000" stroke-width="10"/></g></g>`;
+   const right=`<g clip-path="url(#cr)"><g transform="translate(540 0) scale(.5 1)">${city(t,1,{panX:lerp(0,120,lt/8),tower:true,ground:1700})}</g></g>`;
+   w+=`<clipPath id="cl"><rect x="0" y="0" width="540" height="1920"/></clipPath><clipPath id="cr"><rect x="540" y="0" width="540" height="1920"/></clipPath>`+left+right+`<rect x="532" y="0" width="16" height="1920" fill="#fff"/>`;
+   w+=lt>5.2?`<text x="540" y="380" text-anchor="middle" font-family="${FONT}" font-weight="900" font-size="150" fill="#fff" stroke="#000" stroke-width="22" paint-order="stroke" opacity="${clamp((lt-5.2)/0.5)}">?</text>`:'';
+   return {world:w,cam:{x:540,y:960,z:lerp(1,1.06,lt/8),r:0},over:''}},
+ // 10 — ela esperou
+ (lt,t)=>{const fade=clamp((lt-4.6)/0.6);
+   let w=`<rect x="-600" y="-600" width="2400" height="3200" fill="url(#grid)" opacity=".5"/>`+eye(540,820,330,t,1,3);
+   return {world:w,cam:{x:540,y:900,z:lerp(1.0,1.35,ease(lt/6)),r:0},
+     over:`<rect width="1080" height="1920" fill="#000" opacity="${fade}"/>`+(fade>0?`<text x="540" y="960" text-anchor="middle" font-family="${FONT}" font-weight="900" font-size="64" fill="#fff" opacity="${fade}">HISTÓRIA FICTÍCIA</text>`:'')}},
+];
+function lightLines(t){let s='';const r=rng(3);for(let i=0;i<10;i++){const a=-Math.PI/2+(r()-.5)*2.6;const x2=540+Math.cos(a)*900,y2=620+Math.sin(a)*-400+300;
+  s+=`<line x1="540" y1="620" x2="${x2}" y2="${y2+600}" stroke="${NOVA.blue}" stroke-width="5" stroke-dasharray="30 40" stroke-dashoffset="${-t*160}" opacity=".7"/>`}return s}
+
+// ===================== LEGENDA =====================
+function caption(t){
+  for(const s of SCENES) for(const c of s.caps){ if(t>=c.a&&t<c.b){
+    const k=easeOut((t-c.a)/0.12), sc=lerp(0.85,1,k);
+    const line=c.words.join(' ');
+    const lines=line.length>15&&c.words.length>1?[c.words.slice(0,Math.ceil(c.words.length/2)),c.words.slice(Math.ceil(c.words.length/2))]:[c.words];
+    let idx=0,out='';
+    lines.forEach((ws,li)=>{const y=(lines.length===1?1230:1180+li*104);
+      out+=`<text x="540" y="${y}" text-anchor="middle" font-family="${FONT}" font-weight="900" font-size="86" fill="#fff" stroke="#000" stroke-width="20" paint-order="stroke" stroke-linejoin="round">`;
+      ws.forEach((w,wi)=>{out+=`<tspan fill="${idx===c.hi?NOVA.gold:'#fff'}">${esc(w)}${wi<ws.length-1?' ':''}</tspan>`;idx++});
+      out+='</text>'});
+    return `<g transform="translate(540 1230) scale(${sc}) translate(-540 -1230)">${out}</g>`;}}
+  return '';
+}
+
+// ===================== CAPA =====================
+function cover(){
+  const t=1.2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">${defs()}
+  <rect width="1080" height="1920" fill="${NOVA.dark}"/><rect width="1080" height="1920" fill="url(#grid)" opacity=".5"/>
+  ${eye(540,1150,430,t,1,2)}
+  <text x="540" y="380" text-anchor="middle" font-family="${FONT}" font-weight="900" font-size="190" fill="#fff" stroke="#000" stroke-width="30" paint-order="stroke" stroke-linejoin="round">ELA</text>
+  <text x="540" y="590" text-anchor="middle" font-family="${FONT}" font-weight="900" font-size="170" fill="${NOVA.red}" stroke="#000" stroke-width="30" paint-order="stroke" stroke-linejoin="round">ASSUMIU</text></svg>`;
+}
+
+// ===================== RELÓGIO =====================
+const stage=document.getElementById('stage');
+function render(t){
+  t=clamp(t,0,DURATION); const tt=Math.min(t,STORY-0.001);
+  let i=SCENES.findIndex(s=>tt>=s.start&&tt<s.start+s.d); if(i<0)i=SCENES.length-1;
+  const s=SCENES[i], lt=tt-s.start, f=DRAW[i](lt,tt), c=f.cam;
+  // empurrão de câmera na troca de cena
+  const push=lt<0.25?(1-lt/0.25)*0.06:0;
+  const z=c.z+push;
+  stage.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">${defs()}
+   <rect width="1080" height="1920" fill="${NOVA.dark}"/>
+   <g transform="translate(540 960) rotate(${c.r||0}) scale(${z}) translate(${-c.x} ${-c.y})">${f.world}</g>
+   ${f.over||''}${caption(tt)}</svg>`;
+}
+window.render=render; window.DURATION=DURATION; window.SCENES=SCENES; window.showCover=()=>{stage.innerHTML=cover()};
+
+let T=0,playing=false,last=0,coverOn=false;
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H);stage.style.transform=`scale(${s})`}
+addEventListener('resize',fit);fit();
+function loop(now){if(!playing)return;T+=(now-last)/1000;last=now;if(T>=DURATION){T=DURATION;playing=false;setPlaying(false)}render(T);requestAnimationFrame(loop)}
+function setPlaying(p){playing=p;document.body.classList.toggle('playing',p);stage.classList.toggle('playing',p);if(p){coverOn=false;last=performance.now();requestAnimationFrame(loop)}}
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();if(T>=DURATION)T=0;setPlaying(!playing)}
+  else if(e.key==='r'||e.key==='R'){T=0;setPlaying(false);render(0)}
+  else if(e.key==='ArrowRight'){T=Math.min(DURATION,T+1);render(T)}
+  else if(e.key==='ArrowLeft'){T=Math.max(0,T-1);render(T)}
+  else if(/^[0-9]$/.test(e.key)){const n=e.key==='0'?9:+e.key-1;T=SCENES[n].start;render(T)}
+  else if(e.key==='c'||e.key==='C'){setPlaying(false);coverOn=!coverOn;coverOn?showCover():render(T)}
+});
+render(0);
+</script>
+</body>
+</html>
