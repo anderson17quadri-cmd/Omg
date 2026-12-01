@@ -3,10 +3,8 @@
 1. **Baixe o pacote:** no PC, dentro da pasta do repositório `Omg`:
    `git fetch origin ccr-54528139-a0371u && git checkout ccr-54528139-a0371u`
    (ou baixe o ZIP da branch no GitHub).
-2. **Gere as imagens na MiniMax** (só imagem!) com `PROMPTS-MINIMAX.md`. Comece pela `00-dara-ficha` e use-a como referência de personagem nas outras. Salve em `pacote-nova/imagens-minimax/`.
-3. **Abra o Claude Code DENTRO da pasta `Omg`** (nunca na pasta do usuário ou no C:\ inteiro) e cole o conteúdo de `PROMPT-SESSAO-LOCAL.md`.
-4. **Grave a voz no Voice Studio** seguindo `roteiro/narracao.txt` e salve em `pacote-nova/saida/voz.mp3`.
-5. Peça ao Claude para juntar voz + vídeo e escrever título/descrição.
+2. **Abra o Claude Code na pasta `Omg`** e cole o conteúdo de `PROMPT-SESSAO-LOCAL.md`.
+3. Ele descobre (olhando o projeto Coraline) como usar a MiniMax e o Voice Studio pelo terminal, te mostra o plano e o custo, e depois faz tudo: imagens (só imagem, sem vídeo) → animação → revisão → MP4 com voz.
 
 ## Conteúdo
 - `PROMPT-SESSAO-LOCAL.md` — prompt completo para a nova sessão do Claude no PC

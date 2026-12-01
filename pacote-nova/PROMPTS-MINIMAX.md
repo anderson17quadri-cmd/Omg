@@ -6,6 +6,7 @@
 ## Configuração para todas as imagens
 - Proporção: **9:16** (vertical). Maior resolução disponível.
 - Gere 2–4 variações de cada e escolha a melhor.
+- (O Claude do PC gera estas imagens sozinho pelo terminal; este arquivo também serve para gerar à mão, se preferir.)
 - Salve com o nome indicado (ex.: `01-apartamento.png`) na pasta `pacote-nova/imagens-minimax/`.
 - Prompts em inglês (rendem melhor). Não mude o BLOCO DE ESTILO nem a DESCRIÇÃO DA DARA entre imagens — é isso que mantém tudo igual.
 - Deixe o **terço do meio-baixo** (de 55% a 72% da altura) sem rosto: é onde fica a legenda.
